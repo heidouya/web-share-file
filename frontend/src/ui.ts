@@ -1,0 +1,129 @@
+/**
+ * UI 渲染与交互：视图切换、设备列表、传输进度、提示消息、主题切换、二维码绘制。
+ * 不引入重型框架，直接操作 DOM。
+ */
+import QRCode from 'qrcode'
+import type { PeerInfo, TransferRecord } from './types.js'
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  const units = ['KB', 'MB', 'GB']
+  let value = bytes / 1024
+  let i = 0
+  while (value >= 1024 && i < units.length - 1) {
+    value /= 1024
+    i++
+  }
+  return `${value.toFixed(1)} ${units[i]}`
+}
+
+export class Ui {
+  private readonly landing = document.getElementById('view-landing')!
+  private readonly room = document.getElementById('view-room')!
+  private readonly peerList = document.getElementById('peer-list')!
+  private readonly transferList = document.getElementById('transfer-list')!
+  private readonly toastRoot = document.getElementById('toast-root')!
+
+  showView(view: 'landing' | 'room'): void {
+    this.landing.classList.toggle('hidden', view !== 'landing')
+    this.room.classList.toggle('hidden', view !== 'room')
+  }
+
+  renderPeers(peers: PeerInfo[], selfId: string): void {
+    this.peerList.innerHTML = ''
+    for (const peer of peers) {
+      const li = document.createElement('li')
+      li.className = 'flex items-center gap-2'
+      const dot = document.createElement('span')
+      dot.className = 'inline-block h-2 w-2 rounded-full bg-green-500'
+      const label = document.createElement('span')
+      label.textContent = peer.id === selfId ? `${peer.name}（我）` : peer.name
+      li.append(dot, label)
+      this.peerList.appendChild(li)
+    }
+  }
+
+  renderTransfers(records: TransferRecord[]): void {
+    this.transferList.innerHTML = ''
+    if (records.length === 0) {
+      const empty = document.createElement('li')
+      empty.className = 'text-sm text-gray-500 dark:text-gray-400'
+      empty.textContent = '暂无传输记录'
+      this.transferList.appendChild(empty)
+      return
+    }
+
+    for (const record of records) {
+      const li = document.createElement('li')
+      li.className = 'rounded-xl border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-800'
+
+      const head = document.createElement('div')
+      head.className = 'flex items-center justify-between gap-2 text-sm'
+      const title = document.createElement('span')
+      title.className = 'truncate font-medium'
+      title.textContent = `${record.direction === 'send' ? '发送' : '接收'} · ${record.name}`
+      const status = document.createElement('span')
+      status.className = 'shrink-0 text-xs'
+      status.textContent = this.statusText(record)
+      head.append(title, status)
+
+      const meta = document.createElement('div')
+      meta.className = 'mt-1 text-xs text-gray-500 dark:text-gray-400'
+      meta.textContent = `${formatSize(record.size)} · ${record.channel === 'webrtc' ? 'P2P 直连' : '中继兜底'}`
+
+      // 进度条
+      const barWrap = document.createElement('div')
+      barWrap.className = 'mt-2 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700'
+      const bar = document.createElement('div')
+      const ratio = record.size > 0 ? record.loaded / record.size : 0
+      bar.className = 'h-full rounded-full bg-blue-600'
+      bar.style.width = `${Math.min(100, ratio * 100).toFixed(1)}%`
+      barWrap.appendChild(bar)
+
+      li.append(head, meta, barWrap)
+      this.transferList.appendChild(li)
+    }
+  }
+
+  private statusText(record: TransferRecord): string {
+    switch (record.status) {
+      case 'waiting':
+        return '等待中'
+      case 'transferring':
+        return `${formatSize(record.loaded)} / ${formatSize(record.size)}`
+      case 'done':
+        return '完成'
+      case 'error':
+        return `失败：${record.error ?? '未知错误'}`
+      case 'aborted':
+        return '已中止'
+    }
+  }
+
+  toast(message: string, type: 'info' | 'error' = 'info'): void {
+    const el = document.createElement('div')
+    el.className = `rounded-lg px-4 py-2 text-sm text-white shadow ${
+      type === 'error' ? 'bg-red-500' : 'bg-gray-800 dark:bg-gray-100 dark:text-gray-900'
+    }`
+    el.textContent = message
+    this.toastRoot.appendChild(el)
+    setTimeout(() => el.remove(), 4000)
+  }
+
+  async drawQr(canvas: HTMLCanvasElement, text: string): Promise<void> {
+    await QRCode.toCanvas(canvas, text, { width: 180, margin: 1, color: { dark: '#111827', light: '#ffffff' } })
+  }
+
+  /** 初始化深浅色主题切换，偏好写入 localStorage */
+  initThemeToggle(): void {
+    const btn = document.getElementById('theme-toggle')!
+    const saved = localStorage.getItem('wsf-theme')
+    if (saved) document.documentElement.classList.toggle('dark', saved === 'dark')
+
+    btn.addEventListener('click', () => {
+      const dark = !document.documentElement.classList.contains('dark')
+      document.documentElement.classList.toggle('dark', dark)
+      localStorage.setItem('wsf-theme', dark ? 'dark' : 'light')
+    })
+  }
+}

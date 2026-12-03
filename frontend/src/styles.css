@@ -1,0 +1,8 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 基础细节：移动端点击高亮、滚动条等保持默认，不引入额外样式框架 */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
