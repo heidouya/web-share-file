@@ -3,7 +3,7 @@
  * 不引入重型框架，直接操作 DOM。
  */
 import QRCode from 'qrcode'
-import type { PeerInfo, TransferRecord } from './types.js'
+import type { PeerConnectionStatus, PeerInfo, TransferRecord } from './types.js'
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -29,17 +29,53 @@ export class Ui {
     this.room.classList.toggle('hidden', view !== 'room')
   }
 
-  renderPeers(peers: PeerInfo[], selfId: string): void {
+  renderPeers(peers: PeerInfo[], selfId: string, statuses: Map<string, PeerConnectionStatus>): void {
     this.peerList.innerHTML = ''
     for (const peer of peers) {
       const li = document.createElement('li')
       li.className = 'flex items-center gap-2'
+
+      const isSelf = peer.id === selfId
+      const status = statuses.get(peer.id) ?? 'connecting'
       const dot = document.createElement('span')
-      dot.className = 'inline-block h-2 w-2 rounded-full bg-green-500'
+      dot.className = `inline-block h-2 w-2 rounded-full ${this.statusDotClass(isSelf, status)}`
+
       const label = document.createElement('span')
-      label.textContent = peer.id === selfId ? `${peer.name}（我）` : peer.name
+      label.textContent = isSelf ? `${peer.name}（我）` : peer.name
+
       li.append(dot, label)
+
+      if (!isSelf) {
+        const badge = document.createElement('span')
+        badge.className = 'ml-auto rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-500 dark:bg-gray-700 dark:text-gray-300'
+        badge.textContent = this.statusLabel(status)
+        li.appendChild(badge)
+      }
+
       this.peerList.appendChild(li)
+    }
+  }
+
+  private statusDotClass(isSelf: boolean, status: PeerConnectionStatus): string {
+    if (isSelf) return 'bg-green-500'
+    switch (status) {
+      case 'webrtc':
+        return 'bg-green-500'
+      case 'relay':
+        return 'bg-amber-500'
+      case 'connecting':
+        return 'bg-gray-400'
+    }
+  }
+
+  private statusLabel(status: PeerConnectionStatus): string {
+    switch (status) {
+      case 'webrtc':
+        return 'P2P 直连'
+      case 'relay':
+        return '中继'
+      case 'connecting':
+        return '连接中'
     }
   }
 
@@ -101,6 +137,8 @@ export class Ui {
   }
 
   toast(message: string, type: 'info' | 'error' = 'info'): void {
+    // 单条提示槽位：新提示替换旧提示，避免多个弹窗同时堆叠
+    this.toastRoot.innerHTML = ''
     const el = document.createElement('div')
     el.className = `rounded-lg px-4 py-2 text-sm text-white shadow ${
       type === 'error' ? 'bg-red-500' : 'bg-gray-800 dark:bg-gray-100 dark:text-gray-900'

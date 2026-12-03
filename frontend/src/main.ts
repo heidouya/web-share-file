@@ -6,7 +6,7 @@ import { SignalingClient } from './signaling.js'
 import { WebRtcManager } from './webrtc.js'
 import { TransferManager } from './transfer.js'
 import { Ui } from './ui.js'
-import type { ClientConfig, PeerInfo, ServerMessage } from './types.js'
+import type { ClientConfig, PeerConnectionStatus, PeerInfo, ServerMessage } from './types.js'
 
 const ui = new Ui()
 ui.initThemeToggle()
@@ -18,6 +18,8 @@ let transfer: TransferManager | null = null
 let selfId = ''
 let peers: PeerInfo[] = []
 let roomPassword = ''
+/** 各远端设备到本机的连接状态，展示在设备列表徽标中 */
+let peerStatus = new Map<string, PeerConnectionStatus>()
 
 /** 读取后端运行配置（TURN、大小上限、中继开关） */
 async function loadConfig(): Promise<void> {
@@ -57,7 +59,10 @@ function handleMessage(msg: ServerMessage): void {
     case 'joined': {
       selfId = msg.selfId
       peers = msg.peers
-      ui.renderPeers(peers, selfId)
+      for (const peer of peers) {
+        if (peer.id !== selfId) peerStatus.set(peer.id, 'connecting')
+      }
+      ui.renderPeers(peers, selfId, peerStatus)
       document.getElementById('room-id')!.textContent = msg.roomId
       drawJoinQr(msg.roomId)
       ui.showView('room')
@@ -68,7 +73,8 @@ function handleMessage(msg: ServerMessage): void {
     }
     case 'peer-joined': {
       peers = [...peers.filter((p) => p.id !== msg.peer.id), msg.peer]
-      ui.renderPeers(peers, selfId)
+      peerStatus.set(msg.peer.id, 'connecting')
+      ui.renderPeers(peers, selfId, peerStatus)
       ui.toast(`${msg.peer.name} 加入房间`)
       console.log('[wsf] peer-joined', msg.peer)
       // 作为房间内已有成员，向新设备发起 WebRTC 连接
@@ -77,8 +83,9 @@ function handleMessage(msg: ServerMessage): void {
     }
     case 'peer-left': {
       peers = peers.filter((p) => p.id !== msg.peerId)
+      peerStatus.delete(msg.peerId)
       webrtc?.remove(msg.peerId)
-      ui.renderPeers(peers, selfId)
+      ui.renderPeers(peers, selfId, peerStatus)
       ui.toast('有设备离开房间')
       console.log('[wsf] peer-left', msg.peerId)
       break
@@ -120,13 +127,21 @@ function joinRoom(roomId: string, password: string): void {
   })
 
   webrtc = new WebRtcManager(signaling, buildIceServers(), {
-    onChannelOpened: () => ui.toast('与设备建立 P2P 直连'),
+    onChannelOpened: (peerId) => {
+      peerStatus.set(peerId, 'webrtc')
+      ui.renderPeers(peers, selfId, peerStatus)
+      console.log('[wsf] channel opened', peerId)
+    },
     onChannelMessage: (peerId, data) => transfer?.handleChannelMessage(peerId, data),
-    onConnectionState: (_peerId, state) => {
-      console.log('[wsf] webrtc state', _peerId, state)
-      if (state === 'failed' || state === 'disconnected') {
-        ui.toast('直连中断，新传输将走中继兜底', 'error')
+    onConnectionState: (peerId, state) => {
+      console.log('[wsf] webrtc state', peerId, state)
+      if (state === 'connected') {
+        peerStatus.set(peerId, 'webrtc')
+      } else if (state === 'failed' || state === 'disconnected') {
+        // 直连中断后，后续传输回退中继；状态在列表徽标中体现，不再弹错误提示
+        peerStatus.set(peerId, 'relay')
       }
+      ui.renderPeers(peers, selfId, peerStatus)
     }
   })
 
@@ -150,6 +165,7 @@ function resetSession(): void {
   selfId = ''
   peers = []
   roomPassword = ''
+  peerStatus = new Map()
 }
 
 /** 收集待发送文件，发送给房间内除自己外的所有设备 */

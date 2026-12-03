@@ -5,6 +5,9 @@ export interface PeerInfo {
   name: string
 }
 
+/** 设备到本机的连接状态，用于在设备列表内展示，避免靠弹窗提示 */
+export type PeerConnectionStatus = 'connecting' | 'webrtc' | 'relay'
+
 export interface SignalPayload {
   kind: 'offer' | 'answer' | 'ice'
   data: unknown
