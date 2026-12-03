@@ -87,6 +87,7 @@ export function registerSignaling(app: FastifyInstance, manager: RoomManager): v
           send(ws, {
             type: 'joined',
             roomId: room.id,
+            selfId: peer.id,
             peers: manager.listPeers(room.id),
             maxFileSizeBytes: config.maxFileSizeBytes,
             relayEnabled: config.relayEnabled
