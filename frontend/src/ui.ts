@@ -152,16 +152,28 @@ export class Ui {
     await QRCode.toCanvas(canvas, text, { width: 180, margin: 1, color: { dark: '#111827', light: '#ffffff' } })
   }
 
-  /** 初始化深浅色主题切换，偏好写入 localStorage */
+  /** 初始化深浅色主题切换，偏好写入 localStorage；图标随当前模式切换 */
   initThemeToggle(): void {
     const btn = document.getElementById('theme-toggle')!
+    const sun = document.getElementById('icon-sun')!
+    const moon = document.getElementById('icon-moon')!
+
+    const syncIcon = () => {
+      const dark = document.documentElement.classList.contains('dark')
+      // 浅色显示月亮（可切到深色），深色显示太阳（可切回浅色）
+      sun.classList.toggle('hidden', !dark)
+      moon.classList.toggle('hidden', dark)
+    }
+
     const saved = localStorage.getItem('wsf-theme')
     if (saved) document.documentElement.classList.toggle('dark', saved === 'dark')
+    syncIcon()
 
     btn.addEventListener('click', () => {
       const dark = !document.documentElement.classList.contains('dark')
       document.documentElement.classList.toggle('dark', dark)
       localStorage.setItem('wsf-theme', dark ? 'dark' : 'light')
+      syncIcon()
     })
   }
 }
