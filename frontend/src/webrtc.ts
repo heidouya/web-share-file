@@ -54,8 +54,26 @@ class PeerLink {
   private attachChannel(channel: RTCDataChannel): void {
     this.channel = channel
     channel.binaryType = 'arraybuffer'
+    channel.bufferedAmountLowThreshold = LOW_WATERMARK
     channel.onopen = () => this.events.onChannelOpened(this.peerId)
     channel.onmessage = (e) => this.events.onChannelMessage(this.peerId, e.data as string | ArrayBuffer)
+  }
+
+  /**
+   * 背压等待：通道缓冲高于高水位时，等其排空到低水位（或通道关闭 / 出错）后再继续发送。
+   * 缓冲不高时立即返回。
+   */
+  drainIfNeeded(highWatermark: number): Promise<void> {
+    const ch = this.channel
+    if (!ch || ch.readyState !== 'open' || ch.bufferedAmount <= highWatermark) {
+      return Promise.resolve()
+    }
+    return new Promise((resolve) => {
+      const release = () => resolve()
+      ch.addEventListener('bufferedamountlow', release, { once: true })
+      ch.addEventListener('close', release, { once: true })
+      ch.addEventListener('error', release, { once: true })
+    })
   }
 
   async createOffer(): Promise<RTCSessionDescriptionInit> {
@@ -103,6 +121,13 @@ class PeerLink {
 /** 当前浏览器是否支持 WebRTC；不支持时上层直接走 WebSocket 中继兜底 */
 const webrtcSupported = typeof RTCPeerConnection !== 'undefined'
 
+/**
+ * 发送背压水位：缓冲超过高水位时暂停发送，等降到低水位再继续，
+ * 避免数据通道缓冲堆爆后 send() 抛出 “Trying to send too much data”。
+ */
+const HIGH_WATERMARK = 4 * 1024 * 1024 // 4MB：超过即等待
+const LOW_WATERMARK = 1 * 1024 * 1024 // 1MB：降到该水位触发 bufferedamountlow
+
 /** 管理房间内到所有设备的 WebRTC 连接 */
 export class WebRtcManager {
   private links = new Map<string, PeerLink>()
@@ -148,6 +173,11 @@ export class WebRtcManager {
 
   channelReady(peerId: string): boolean {
     return this.links.get(peerId)?.channelReady ?? false
+  }
+
+  /** 等待指定通道排空到高水位以下，供发送循环做背压 */
+  async waitForDrain(peerId: string): Promise<void> {
+    await this.links.get(peerId)?.drainIfNeeded(HIGH_WATERMARK)
   }
 
   sendTo(peerId: string, data: string | ArrayBuffer): boolean {

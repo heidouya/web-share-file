@@ -174,12 +174,20 @@ export class TransferManager {
         if (out.aborted) throw new DOMException('canceled', 'AbortError')
         const slice = file.slice(offset, offset + CHUNK_SIZE)
         const buffer = await slice.arrayBuffer()
+
+        // WebRTC 背压：通道缓冲过高时等其排空，避免 send() 因缓冲超限抛错
+        if (channel === 'webrtc') {
+          await this.deps.webrtc.waitForDrain(peerId)
+          if (out.aborted) throw new DOMException('canceled', 'AbortError')
+        } else {
+          // 中继通道让出事件循环，避免长时间独占主线程
+          await new Promise((r) => setTimeout(r, 0))
+        }
+
         this.sendChunk(peerId, channel, buffer)
         offset += buffer.byteLength
         record.loaded = offset
         this.updateRecord(transferId, { loaded: offset })
-        // 简单背压：通道缓冲过高时让出事件循环
-        await new Promise((r) => setTimeout(r, 0))
       }
       this.sendControl(peerId, channel, { t: 'done', transferId })
       this.updateRecord(transferId, { status: 'done', loaded: file.size })
