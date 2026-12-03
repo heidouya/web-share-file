@@ -24,7 +24,7 @@ async function loadConfig(): Promise<void> {
   const res = await fetch('/api/config')
   config = (await res.json()) as ClientConfig
   const hint = document.getElementById('size-limit-hint')!
-  hint.textContent = `单文件上限 ${Math.round(config.maxFileSizeBytes / 1024 / 1024)} MB`
+  hint.textContent = `单文件上限 ${Math.round(config.maxFileSizeBytes / 1024 / 1024)} MB，超限文件将被跳过`
 }
 
 /** 生成 ICE 服务器列表：默认公共 STUN + 可选外部 TURN */
@@ -161,8 +161,19 @@ function handleFiles(files: File[]): void {
       return
     }
     if (files.length === 0) return
+
+    // 选文件时本地预检：超限文件直接跳过并提示，不进入传输流程
+    const maxBytes = config?.maxFileSizeBytes ?? Number.POSITIVE_INFINITY
+    const valid = files.filter((f) => f.size <= maxBytes)
+    const oversized = files.filter((f) => f.size > maxBytes)
+    if (oversized.length > 0) {
+      const limitMb = Math.round(maxBytes / 1024 / 1024)
+      ui.toast(`${oversized.length} 个文件超过 ${limitMb}MB 上限，已跳过`, 'error')
+    }
+    if (valid.length === 0) return
+
     for (const target of targets) {
-      void transfer?.sendFiles(target.id, files)
+      void transfer?.sendFiles(target.id, valid)
     }
   } catch (err) {
     console.error('[wsf] handleFiles failed', err)
