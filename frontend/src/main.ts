@@ -61,12 +61,16 @@ function handleMessage(msg: ServerMessage): void {
       document.getElementById('room-id')!.textContent = msg.roomId
       drawJoinQr(msg.roomId)
       ui.showView('room')
+      ui.toast(`已加入房间 ${msg.roomId}`)
+      console.log('[wsf] joined', { roomId: msg.roomId, peers: msg.peers })
       // 己方为新加入设备，等待已有成员发起 WebRTC 连接；己方仅应答
       break
     }
     case 'peer-joined': {
       peers = [...peers.filter((p) => p.id !== msg.peer.id), msg.peer]
       ui.renderPeers(peers, selfId)
+      ui.toast(`${msg.peer.name} 加入房间`)
+      console.log('[wsf] peer-joined', msg.peer)
       // 作为房间内已有成员，向新设备发起 WebRTC 连接
       void webrtc?.connectTo(msg.peer)
       break
@@ -75,6 +79,8 @@ function handleMessage(msg: ServerMessage): void {
       peers = peers.filter((p) => p.id !== msg.peerId)
       webrtc?.remove(msg.peerId)
       ui.renderPeers(peers, selfId)
+      ui.toast('有设备离开房间')
+      console.log('[wsf] peer-left', msg.peerId)
       break
     }
     case 'signal':
@@ -117,6 +123,7 @@ function joinRoom(roomId: string, password: string): void {
     onChannelOpened: () => ui.toast('与设备建立 P2P 直连'),
     onChannelMessage: (peerId, data) => transfer?.handleChannelMessage(peerId, data),
     onConnectionState: (_peerId, state) => {
+      console.log('[wsf] webrtc state', _peerId, state)
       if (state === 'failed' || state === 'disconnected') {
         ui.toast('直连中断，新传输将走中继兜底', 'error')
       }
@@ -147,13 +154,19 @@ function resetSession(): void {
 
 /** 收集待发送文件，发送给房间内除自己外的所有设备 */
 function handleFiles(files: File[]): void {
-  const targets = peers.filter((p) => p.id !== selfId)
-  if (targets.length === 0) {
-    ui.toast('房间内暂无其他设备', 'error')
-    return
-  }
-  for (const target of targets) {
-    void transfer?.sendFiles(target.id, files)
+  try {
+    const targets = peers.filter((p) => p.id !== selfId)
+    if (targets.length === 0) {
+      ui.toast('房间内暂无其他设备', 'error')
+      return
+    }
+    if (files.length === 0) return
+    for (const target of targets) {
+      void transfer?.sendFiles(target.id, files)
+    }
+  } catch (err) {
+    console.error('[wsf] handleFiles failed', err)
+    ui.toast(err instanceof Error ? err.message : '选择文件失败', 'error')
   }
 }
 
