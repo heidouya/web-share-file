@@ -79,8 +79,8 @@
 
       <!-- 房间视图 -->
       <section id="view-room" class="hidden space-y-5">
-        <!-- 房间信息 + 二维码 -->
-        <div class="grid gap-4 sm:grid-cols-2">
+        <!-- 房间信息 + 二维码（仅房主展示二维码） -->
+        <div id="room-grid" class="grid gap-4 sm:grid-cols-2">
           <div class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-700 dark:bg-gray-800">
             <h2 class="mb-2 font-semibold">当前房间</h2>
             <p class="text-sm text-gray-500 dark:text-gray-400">房间 ID</p>
@@ -88,7 +88,7 @@
             <p class="text-sm text-gray-500 dark:text-gray-400">在线设备</p>
             <ul id="peer-list" class="mt-1 space-y-1 text-sm"></ul>
           </div>
-          <div class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-700 dark:bg-gray-800">
+          <div id="qr-card" class="hidden rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-700 dark:bg-gray-800">
             <h2 class="mb-2 font-semibold">手机扫码加入</h2>
             <div class="flex justify-center">
               <canvas id="qr-canvas" width="180" height="180"></canvas>

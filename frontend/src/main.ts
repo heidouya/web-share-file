@@ -18,6 +18,8 @@ let transfer: TransferManager | null = null
 let selfId = ''
 let peers: PeerInfo[] = []
 let roomPassword = ''
+/** 当前设备是否为房间房主（仅房主展示邀请二维码） */
+let isHost = false
 /** 各远端设备到本机的连接状态，展示在设备列表徽标中 */
 let peerStatus = new Map<string, PeerConnectionStatus>()
 
@@ -58,16 +60,18 @@ function handleMessage(msg: ServerMessage): void {
   switch (msg.type) {
     case 'joined': {
       selfId = msg.selfId
+      isHost = msg.isHost
       peers = msg.peers
       for (const peer of peers) {
         if (peer.id !== selfId) peerStatus.set(peer.id, 'connecting')
       }
       ui.renderPeers(peers, selfId, peerStatus)
       document.getElementById('room-id')!.textContent = msg.roomId
-      drawJoinQr(msg.roomId)
+      applyRoomLayout()
+      if (isHost) drawJoinQr(msg.roomId)
       ui.showView('room')
       ui.toast(`已加入房间 ${msg.roomId}`)
-      console.log('[wsf] joined', { roomId: msg.roomId, peers: msg.peers })
+      console.log('[wsf] joined', { roomId: msg.roomId, isHost, peers: msg.peers })
       // 己方为新加入设备，等待已有成员发起 WebRTC 连接；己方仅应答
       break
     }
@@ -108,6 +112,14 @@ function drawJoinQr(roomId: string): void {
   const url = `${location.origin}/#${params.toString()}`
   const canvas = document.getElementById('qr-canvas') as HTMLCanvasElement
   void ui.drawQr(canvas, url)
+}
+
+/** 根据房主身份控制二维码卡片显隐：非房主只保留房间信息，单列布局 */
+function applyRoomLayout(): void {
+  const grid = document.getElementById('room-grid')!
+  const card = document.getElementById('qr-card')!
+  card.classList.toggle('hidden', !isHost)
+  grid.classList.toggle('sm:grid-cols-2', isHost)
 }
 
 /** 建立信令连接并加入房间 */
@@ -165,6 +177,7 @@ function resetSession(): void {
   selfId = ''
   peers = []
   roomPassword = ''
+  isHost = false
   peerStatus = new Map()
 }
 
