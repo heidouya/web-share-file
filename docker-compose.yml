@@ -1,0 +1,12 @@
+services:
+  web-share-file:
+    build: .
+    container_name: web-share-file
+    ports:
+      # 左侧可按需改为宿主端口，例如 8080:3000
+      - "3000:3000"
+    # 复制 .env.example 为 .env 后按需修改；文件不存在时使用镜像内默认值
+    env_file:
+      - path: .env
+        required: false
+    restart: unless-stopped
