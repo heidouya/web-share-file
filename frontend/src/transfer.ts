@@ -15,6 +15,18 @@ type Control =
 
 const CHUNK_SIZE = 256 * 1024 // 256KB 分片，平衡内存与传输效率
 
+/**
+ * 生成传输 ID。
+ * 注意：crypto.randomUUID() 仅在安全上下文（HTTPS / localhost）可用，
+ * 局域网 http 访问时会是 undefined，因此这里做降级，避免选择文件时静默抛错。
+ */
+function uid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 6)}`
+}
+
 interface Outgoing {
   transferId: string
   peerId: string
@@ -82,7 +94,7 @@ export class TransferManager {
     for (const file of files) {
       if (file.size > this.deps.maxFileSizeBytes) {
         this.addRecord({
-          transferId: crypto.randomUUID(),
+          transferId: uid(),
           peerId,
           direction: 'send',
           name: file.name,
@@ -99,7 +111,7 @@ export class TransferManager {
       const channel = this.pickChannel(peerId)
       if (!channel) {
         this.addRecord({
-          transferId: crypto.randomUUID(),
+          transferId: uid(),
           peerId,
           direction: 'send',
           name: file.name,
@@ -113,7 +125,7 @@ export class TransferManager {
         continue
       }
 
-      const transferId = crypto.randomUUID()
+      const transferId = uid()
       const record: TransferRecord = {
         transferId,
         peerId,
