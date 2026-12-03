@@ -45,7 +45,7 @@ export interface RelayMeta {
 
 /** 服务端 -> 客户端 的消息 */
 export type ServerMessage =
-  | { type: 'joined'; roomId: string; selfId: string; peers: PeerInfo[]; maxFileSizeBytes: number; relayEnabled: boolean }
+  | { type: 'joined'; roomId: string; selfId: string; isHost: boolean; peers: PeerInfo[]; maxFileSizeBytes: number; relayEnabled: boolean }
   | { type: 'peer-joined'; peer: PeerInfo }
   | { type: 'peer-left'; peerId: string }
   | { type: 'signal'; from: string; payload: SignalPayload }

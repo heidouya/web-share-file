@@ -20,6 +20,8 @@ export interface Room {
   id: string
   /** 可选房间密码；为空表示无密码 */
   password?: string
+  /** 房主（首个加入房间的设备），仅房主展示邀请二维码 */
+  creatorId?: string
   createdAt: number
   lastActive: number
   peers: Map<string, Peer>
@@ -86,6 +88,8 @@ export class RoomManager {
       joinedAt: Date.now()
     }
     room.peers.set(peer.id, peer)
+    // 首个加入的设备即房主
+    if (!room.creatorId) room.creatorId = peer.id
     room.lastActive = Date.now()
     return { peer, room }
   }
