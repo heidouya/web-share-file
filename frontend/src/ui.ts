@@ -22,6 +22,7 @@ export class Ui {
   private readonly room = document.getElementById('view-room')!
   private readonly peerList = document.getElementById('peer-list')!
   private readonly transferList = document.getElementById('transfer-list')!
+  private readonly transferSection = document.getElementById('transfer-section')!
   private readonly toastRoot = document.getElementById('toast-root')!
 
   /** 传输记录操作回调，由主流程注入 */
@@ -96,13 +97,9 @@ export class Ui {
 
   renderTransfers(records: TransferRecord[]): void {
     this.transferList.innerHTML = ''
-    if (records.length === 0) {
-      const empty = document.createElement('li')
-      empty.className = 'text-sm text-gray-500 dark:text-gray-400'
-      empty.textContent = '暂无传输记录'
-      this.transferList.appendChild(empty)
-      return
-    }
+    // 无记录时整块隐藏标题与列表，避免在空状态下留下孤立标题
+    this.transferSection.classList.toggle('hidden', records.length === 0)
+    if (records.length === 0) return
 
     for (const record of records) {
       const li = document.createElement('li')

@@ -185,6 +185,8 @@ function resetSession(): void {
   roomPassword = ''
   isHost = false
   peerStatus = new Map()
+  // 清空上一会话的传输记录，回到空状态（整块隐藏）
+  ui.renderTransfers([])
 }
 
 /** 收集待发送文件，发送给房间内除自己外的所有设备 */
