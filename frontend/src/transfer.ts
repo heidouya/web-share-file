@@ -38,6 +38,8 @@ export class TransferManager {
   private incoming = new Map<string, Incoming>()
   /** 每个 peer 当前进行中的接收传输，用于把二进制分片归属到对应会话 */
   private incomingByPeer = new Map<string, string>()
+  /** 中继通道当前进行中的接收传输（二进制帧不带来源 peer，按活动会话归属） */
+  private activeRelayTransferId: string | null = null
 
   constructor(
     private readonly deps: {
@@ -220,9 +222,9 @@ export class TransferManager {
     }
   }
 
-  /** 处理中继二进制分片 */
-  handleRelayBinary(from: string, data: ArrayBuffer): void {
-    this.handleChunk(from, data)
+  /** 处理中继二进制分片（归属当前活动的中继接收会话） */
+  handleRelayBinary(data: ArrayBuffer): void {
+    this.handleChunk('', data)
   }
 
   private handleControl(peerId: string, channel: 'webrtc' | 'relay', ctrl: Control): void {
@@ -253,6 +255,7 @@ export class TransferManager {
           record
         })
         this.incomingByPeer.set(peerId, ctrl.transferId)
+        if (channel === 'relay') this.activeRelayTransferId = ctrl.transferId
         break
       }
       case 'done': {
@@ -262,13 +265,14 @@ export class TransferManager {
       case 'abort': {
         this.updateRecord(ctrl.transferId, { status: 'aborted', error: ctrl.reason })
         this.incoming.delete(ctrl.transferId)
+        if (this.activeRelayTransferId === ctrl.transferId) this.activeRelayTransferId = null
         break
       }
     }
   }
 
   private handleChunk(peerId: string, data: ArrayBuffer): void {
-    const transferId = this.incomingByPeer.get(peerId)
+    const transferId = this.incomingByPeer.get(peerId) ?? this.activeRelayTransferId
     if (!transferId) return
     const inc = this.incoming.get(transferId)
     if (!inc) return
@@ -296,5 +300,6 @@ export class TransferManager {
     this.updateRecord(transferId, { status: 'done', loaded: inc.meta.size })
     this.incoming.delete(transferId)
     this.incomingByPeer.delete(inc.peerId)
+    if (this.activeRelayTransferId === transferId) this.activeRelayTransferId = null
   }
 }
