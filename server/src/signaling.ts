@@ -1,7 +1,7 @@
 /**
  * WebSocket 信令 + 中继服务。
  *
- * - 信令：转发 WebRTC offer / answer / ICE candidate，帮助设备之间打洞。
+ * - 信令：转发 WebRTC offer / answer / ICE candidate，帮助设备之间建立直连。
  * - 中继：P2P 直连失败时，把文件控制消息与二进制分片经后端兜底转发。
  * 服务端不落盘任何文件，转发结束即丢弃，不做长期存储。
  */
