@@ -1,0 +1,4 @@
+# 统一文本换行符，避免跨平台提交产生大量换行差异
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
