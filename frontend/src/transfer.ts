@@ -33,6 +33,8 @@ interface Outgoing {
   file: File
   channel: 'webrtc' | 'relay'
   record: TransferRecord
+  /** 用户主动取消后置为 true，发送循环据此中止 */
+  aborted: boolean
 }
 
 interface Incoming {
@@ -42,6 +44,10 @@ interface Incoming {
   chunks: ArrayBuffer[]
   loaded: number
   record: TransferRecord
+  /** 收齐后合并出的 Blob，等待用户选择保存或丢弃 */
+  blob?: Blob
+  /** 保存动作创建的对象 URL，丢弃时释放 */
+  url?: string
 }
 
 export class TransferManager {
@@ -138,7 +144,7 @@ export class TransferManager {
         channel
       }
       this.addRecord(record)
-      this.outgoing.set(transferId, { transferId, peerId, file, channel, record })
+      this.outgoing.set(transferId, { transferId, peerId, file, channel, record, aborted: false })
 
       await this.transferOutgoing(transferId)
     }
@@ -165,6 +171,7 @@ export class TransferManager {
     try {
       let offset = 0
       while (offset < file.size) {
+        if (out.aborted) throw new DOMException('canceled', 'AbortError')
         const slice = file.slice(offset, offset + CHUNK_SIZE)
         const buffer = await slice.arrayBuffer()
         this.sendChunk(peerId, channel, buffer)
@@ -177,8 +184,12 @@ export class TransferManager {
       this.sendControl(peerId, channel, { t: 'done', transferId })
       this.updateRecord(transferId, { status: 'done', loaded: file.size })
     } catch (err) {
-      this.sendControl(peerId, channel, { t: 'abort', transferId, reason: String(err) })
-      this.updateRecord(transferId, { status: 'error', error: '发送失败' })
+      const aborted = out.aborted || (err instanceof DOMException && err.name === 'AbortError')
+      this.sendControl(peerId, channel, { t: 'abort', transferId, reason: aborted ? '已取消' : String(err) })
+      this.updateRecord(transferId, {
+        status: aborted ? 'aborted' : 'error',
+        error: aborted ? '已取消' : '发送失败'
+      })
     } finally {
       this.outgoing.delete(transferId)
     }
@@ -275,8 +286,16 @@ export class TransferManager {
         break
       }
       case 'abort': {
-        this.updateRecord(ctrl.transferId, { status: 'aborted', error: ctrl.reason })
-        this.incoming.delete(ctrl.transferId)
+        const inc = this.incoming.get(ctrl.transferId)
+        if (inc) {
+          if (inc.url) URL.revokeObjectURL(inc.url)
+          this.incomingByPeer.delete(inc.peerId)
+          this.incoming.delete(ctrl.transferId)
+        }
+        // 对端中止了一条我方正在发送的传输：置中止标记，发送循环在下一片前停下
+        const out = this.outgoing.get(ctrl.transferId)
+        if (out) out.aborted = true
+        this.updateRecord(ctrl.transferId, { status: 'aborted', error: ctrl.reason ?? '已中止' })
         if (this.activeRelayTransferId === ctrl.transferId) this.activeRelayTransferId = null
         break
       }
@@ -293,25 +312,71 @@ export class TransferManager {
     this.updateRecord(transferId, { loaded: inc.loaded })
   }
 
-  /** 接收完成：合并分片为 Blob 并触发浏览器下载 */
+  /** 接收完成：合并分片为 Blob，进入“待保存”状态，等待用户手动保存或丢弃 */
   private finalizeIncoming(transferId: string): void {
     const inc = this.incoming.get(transferId)
     if (!inc) return
 
-    const blob = new Blob(inc.chunks, { type: inc.meta.mimeType || 'application/octet-stream' })
-    const url = URL.createObjectURL(blob)
+    inc.blob = new Blob(inc.chunks, { type: inc.meta.mimeType || 'application/octet-stream' })
+    // 分片已合并进 Blob，释放数组引用以节省内存
+    inc.chunks = []
+    this.updateRecord(transferId, { status: 'received', loaded: inc.meta.size })
+    // 分片归属映射已不再需要，但保留 incoming 条目供保存 / 丢弃操作取用 Blob
+    this.incomingByPeer.delete(inc.peerId)
+    if (this.activeRelayTransferId === transferId) this.activeRelayTransferId = null
+  }
+
+  /** 保存已收齐的文件：创建对象 URL 并触发浏览器下载 */
+  saveReceived(transferId: string): void {
+    const inc = this.incoming.get(transferId)
+    if (!inc?.blob) return
+
+    if (!inc.url) inc.url = URL.createObjectURL(inc.blob)
     const a = document.createElement('a')
-    a.href = url
+    a.href = inc.url
     a.download = inc.meta.name
     document.body.appendChild(a)
     a.click()
     a.remove()
-    // 释放对象 URL（延迟一点，确保浏览器已开始下载）
-    setTimeout(() => URL.revokeObjectURL(url), 10_000)
 
-    this.updateRecord(transferId, { status: 'done', loaded: inc.meta.size })
+    this.updateRecord(transferId, { status: 'saved' })
+    // 延迟释放对象 URL，确保浏览器已开始下载
+    const url = inc.url
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    inc.url = undefined
+  }
+
+  /** 丢弃已收齐的文件：释放内存中的 Blob，标记为已中止 */
+  discardReceived(transferId: string): void {
+    const inc = this.incoming.get(transferId)
+    if (!inc) return
+    if (inc.url) URL.revokeObjectURL(inc.url)
+    inc.blob = undefined
+    this.updateRecord(transferId, { status: 'aborted', error: '已丢弃' })
     this.incoming.delete(transferId)
-    this.incomingByPeer.delete(inc.peerId)
-    if (this.activeRelayTransferId === transferId) this.activeRelayTransferId = null
+  }
+
+  /**
+   * 取消一条传输：
+   * - 发送中：置中止标记，发送循环停止并通知对端；
+   * - 接收中 / 待保存：丢弃分片与 Blob，并通知对端中止。
+   */
+  cancelTransfer(transferId: string): void {
+    const out = this.outgoing.get(transferId)
+    if (out) {
+      out.aborted = true
+      return
+    }
+
+    const inc = this.incoming.get(transferId)
+    if (inc) {
+      if (inc.url) URL.revokeObjectURL(inc.url)
+      inc.blob = undefined
+      this.sendControl(inc.peerId, inc.record.channel, { t: 'abort', transferId, reason: '已取消' })
+      this.updateRecord(transferId, { status: 'aborted', error: '已取消' })
+      this.incoming.delete(transferId)
+      this.incomingByPeer.delete(inc.peerId)
+      if (this.activeRelayTransferId === transferId) this.activeRelayTransferId = null
+    }
   }
 }

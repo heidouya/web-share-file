@@ -57,7 +57,12 @@ export interface TransferRecord {
   mimeType: string
   /** 已传输字节 */
   loaded: number
-  status: 'waiting' | 'transferring' | 'done' | 'error' | 'aborted'
+  /**
+   * waiting 等待中 / transferring 传输中
+   * done 发送方已发完 / received 接收方已收齐待保存 / saved 接收方已触发保存
+   * error 失败 / aborted 已中止或丢弃
+   */
+  status: 'waiting' | 'transferring' | 'done' | 'received' | 'saved' | 'error' | 'aborted'
   /** 使用的通道：webrtc 直连或 websocket 中继 */
   channel: 'webrtc' | 'relay'
   error?: string

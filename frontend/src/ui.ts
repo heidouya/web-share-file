@@ -24,6 +24,21 @@ export class Ui {
   private readonly transferList = document.getElementById('transfer-list')!
   private readonly toastRoot = document.getElementById('toast-root')!
 
+  /** 传输记录操作回调，由主流程注入 */
+  private actions: {
+    onSave: (transferId: string) => void
+    onDiscard: (transferId: string) => void
+    onCancel: (transferId: string) => void
+  } = {
+    onSave: () => undefined,
+    onDiscard: () => undefined,
+    onCancel: () => undefined
+  }
+
+  setActions(actions: Partial<Ui['actions']>): void {
+    Object.assign(this.actions, actions)
+  }
+
   showView(view: 'landing' | 'room'): void {
     this.landing.classList.toggle('hidden', view !== 'landing')
     this.room.classList.toggle('hidden', view !== 'room')
@@ -116,9 +131,43 @@ export class Ui {
       bar.style.width = `${Math.min(100, ratio * 100).toFixed(1)}%`
       barWrap.appendChild(bar)
 
+      const actions = this.buildActions(record)
       li.append(head, meta, barWrap)
+      if (actions) li.appendChild(actions)
       this.transferList.appendChild(li)
     }
+  }
+
+  /** 根据传输状态生成操作按钮行：待保存给保存/丢弃，传输中给取消 */
+  private buildActions(record: TransferRecord): HTMLElement | null {
+    const row = document.createElement('div')
+    row.className = 'mt-2 flex items-center gap-2'
+
+    if (record.status === 'received') {
+      const save = document.createElement('button')
+      save.className = 'rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700'
+      save.textContent = '保存'
+      save.addEventListener('click', () => this.actions.onSave(record.transferId))
+
+      const discard = document.createElement('button')
+      discard.className = 'rounded-lg border border-gray-300 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700'
+      discard.textContent = '丢弃'
+      discard.addEventListener('click', () => this.actions.onDiscard(record.transferId))
+
+      row.append(save, discard)
+      return row
+    }
+
+    if (record.status === 'waiting' || record.status === 'transferring') {
+      const cancel = document.createElement('button')
+      cancel.className = 'rounded-lg border border-gray-300 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700'
+      cancel.textContent = '取消'
+      cancel.addEventListener('click', () => this.actions.onCancel(record.transferId))
+      row.appendChild(cancel)
+      return row
+    }
+
+    return null
   }
 
   private statusText(record: TransferRecord): string {
@@ -128,11 +177,15 @@ export class Ui {
       case 'transferring':
         return `${formatSize(record.loaded)} / ${formatSize(record.size)}`
       case 'done':
-        return '完成'
+        return record.direction === 'send' ? '已发送' : '完成'
+      case 'received':
+        return '待保存'
+      case 'saved':
+        return '已保存'
       case 'error':
         return `失败：${record.error ?? '未知错误'}`
       case 'aborted':
-        return '已中止'
+        return record.error ?? '已中止'
     }
   }
 

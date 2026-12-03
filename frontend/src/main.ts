@@ -165,6 +165,12 @@ function joinRoom(roomId: string, password: string): void {
     onUpdate: (records) => ui.renderTransfers(records)
   })
 
+  ui.setActions({
+    onSave: (id) => transfer?.saveReceived(id),
+    onDiscard: (id) => transfer?.discardReceived(id),
+    onCancel: (id) => transfer?.cancelTransfer(id)
+  })
+
   signaling.connect()
 }
 
