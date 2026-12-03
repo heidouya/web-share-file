@@ -100,6 +100,9 @@ class PeerLink {
   }
 }
 
+/** 当前浏览器是否支持 WebRTC；不支持时上层直接走 WebSocket 中继兜底 */
+const webrtcSupported = typeof RTCPeerConnection !== 'undefined'
+
 /** 管理房间内到所有设备的 WebRTC 连接 */
 export class WebRtcManager {
   private links = new Map<string, PeerLink>()
@@ -112,7 +115,7 @@ export class WebRtcManager {
 
   /** 作为已有成员，向新加入的设备发起连接（避免双向同时发起产生 glare） */
   async connectTo(peer: PeerInfo): Promise<void> {
-    if (this.links.has(peer.id)) return
+    if (!webrtcSupported || this.links.has(peer.id)) return
     const link = new PeerLink(peer.id, this.iceServers, this.signaling, this.events)
     this.links.set(peer.id, link)
     const offer = await link.createOffer()
@@ -121,6 +124,7 @@ export class WebRtcManager {
 
   /** 处理后端转发来的信令 */
   async handleSignal(from: string, payload: SignalPayload): Promise<void> {
+    if (!webrtcSupported) return
     let link = this.links.get(from)
     if (!link) {
       link = new PeerLink(from, this.iceServers, this.signaling, this.events)
