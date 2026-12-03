@@ -17,6 +17,7 @@ let webrtc: WebRtcManager | null = null
 let transfer: TransferManager | null = null
 let selfId = ''
 let peers: PeerInfo[] = []
+let roomPassword = ''
 
 /** 读取后端运行配置（TURN、大小上限、中继开关） */
 async function loadConfig(): Promise<void> {
@@ -60,10 +61,7 @@ function handleMessage(msg: ServerMessage): void {
       document.getElementById('room-id')!.textContent = msg.roomId
       drawJoinQr(msg.roomId)
       ui.showView('room')
-      // 已有成员：连接刚加入的其他设备（己方为应答方时由对端发起）
-      for (const peer of peers) {
-        if (peer.id !== selfId) void webrtc?.connectTo(peer)
-      }
+      // 己方为新加入设备，等待已有成员发起 WebRTC 连接；己方仅应答
       break
     }
     case 'peer-joined': {
@@ -93,6 +91,7 @@ function handleMessage(msg: ServerMessage): void {
 
 function drawJoinQr(roomId: string): void {
   const params = new URLSearchParams({ room: roomId })
+  if (roomPassword) params.set('password', roomPassword)
   const url = `${location.origin}/#${params.toString()}`
   const canvas = document.getElementById('qr-canvas') as HTMLCanvasElement
   void ui.drawQr(canvas, url)
@@ -101,13 +100,14 @@ function drawJoinQr(roomId: string): void {
 /** 建立信令连接并加入房间 */
 function joinRoom(roomId: string, password: string): void {
   resetSession()
+  roomPassword = password
 
   signaling = new SignalingClient({
     onOpen: () => {
       signaling?.send({ type: 'join', roomId, password: password || undefined, name: deviceName() })
     },
     onMessage: handleMessage,
-    onBinary: (data) => transfer?.handleRelayBinary(selfId, data),
+    onBinary: (data) => transfer?.handleRelayBinary(data),
     onClose: () => {
       ui.toast('连接已断开', 'error')
     }
@@ -142,6 +142,7 @@ function resetSession(): void {
   transfer = null
   selfId = ''
   peers = []
+  roomPassword = ''
 }
 
 /** 收集待发送文件，发送给房间内除自己外的所有设备 */
